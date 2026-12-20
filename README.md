@@ -37,23 +37,23 @@ AI 生成的节点和连线仍然可以选中、拖动和编辑。你先画一�
 
 ## 安装
 
-当前版本 **0.3.0**，基于 DSH `0.2.1-rc.3` 的公开插件接口开发。
+白板 **0.3.1** 适配 DSH **`0.3.0-rc.3`** 和 React 19。旧白板 `0.3.0` 面向 DSH `0.2.x`，无法通过新宿主的版本检查。原有白板无需转换。
 
-在 DSH 插件管理器中粘贴完整安装地址：
+在 DSH 的「插件 → 添加插件」中填入本地预构建包 `dsh-whiteboard-0.3.1.tgz` 的**绝对路径**。从源码构建见[开发](#开发)。如 [Releases](https://github.com/Fantasy421/dsh-whiteboard/releases) 已列出 v0.3.1 的同名附件，也可直接粘贴以下地址：
 
 ```text
-https://github.com/Fantasy421/dsh-whiteboard/releases/download/v0.3.0/dsh-whiteboard-0.3.0.tgz
+https://github.com/Fantasy421/dsh-whiteboard/releases/download/v0.3.1/dsh-whiteboard-0.3.1.tgz
 ```
 
-或使用 CLI：
+或在完全退出桌面版后使用匹配版本的 CLI（同样需先确认附件已发布）：
 
 ```bash
-dsh plugin --profile desktop add https://github.com/Fantasy421/dsh-whiteboard/releases/download/v0.3.0/dsh-whiteboard-0.3.0.tgz
+dsh plugin --profile desktop add https://github.com/Fantasy421/dsh-whiteboard/releases/download/v0.3.1/dsh-whiteboard-0.3.1.tgz
 ```
 
-> **请使用上面的 Release 安装包，不要只输入 `dsh-whiteboard`。** npm 上同名 `0.0.1` 是其他作者的占位包，不是本项目。仓库源码 ZIP 也不能代替预构建安装包。
+> **不要只输入 `dsh-whiteboard`。** npm 上同名 `0.0.1` 是其他作者的占位包，不是本项目。仓库源码 ZIP 也不能代替预构建安装包。
 
-安装或升级后，保存工作并重启 DSH，在会话右侧栏打开「协作白板」。
+安装后从会话右侧栏打开「协作白板」。要用 AI 绘图，请选择**标准模式**；新版内置「聊天」模式不提供白板工具。仅在 DSH 提示时重启。
 
 ![在 DSH 右侧栏的开始面板打开协作白板](docs/media/sidebar-entry.jpg)
 

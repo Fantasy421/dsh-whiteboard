@@ -34,7 +34,7 @@ export function summarize(board) {
   };
 }
 function owningSession(exec) {
-  const id = exec?.agent?.session?.id;
+  const id = exec?.agent?.id ?? exec?.agent?.session?.id;
   if (!id) throw new Error('Whiteboard tools require an owning agent session.');
   if (exec.signal?.aborted) throw new Error('Whiteboard operation aborted.');
   return id;
@@ -52,7 +52,7 @@ export async function apply(ctx, config = {}) {
   for (const relative of assets) {
     if (!/^fonts\/[A-Za-z0-9_./-]+\.woff2$/.test(relative) || relative.includes('..')) throw new Error('Invalid font manifest');
     ctx.effect(() => ctx.connection.fetch.register({
-      path: `/api/dsh-whiteboard-assets/${relative}`, methods: ['GET'],
+      path: `/api/dsh-whiteboard-assets/${relative}`, methods: ['GET'], requestBody: 'buffered',
       async fetch() {
         const bytes = await readFile(join(directory, 'assets', relative));
         return new Response(bytes, { headers: { 'Content-Type': 'font/woff2', 'Cache-Control': 'private, max-age=86400' } });

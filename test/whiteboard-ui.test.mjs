@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { join } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
-import React from 'react';
-import { create, act } from 'react-test-renderer';
+import React, { act } from 'react';
+import { create } from 'react-test-renderer';
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 // Component lifecycle tests with a native-editor stub, not a browser/layout test.
 test('sidebar view and selected-line controls retain editor, history and sync ownership', async () => {
@@ -86,6 +88,8 @@ test('sidebar view and selected-line controls retain editor, history and sync ow
     const initialReads = reads, initialHistoryClears = historyClears;
     await act(async () => button('大屏编辑').props.onClick());
     assert.equal(portal.parentNode, body, 'expanded viewport must escape the clipped sidebar');
+    const dragExclusion = () => renderer.root.findByType('section').props['data-window-drag-exclude'];
+    assert.equal(dragExclusion(), '', 'the expanded editor overlaps the macOS title bar');
     assert.ok(button('返回侧栏'));
     assert.equal(tools().props.open, false, 'expansion closes the open header menu');
     await openTools();
@@ -95,6 +99,7 @@ test('sidebar view and selected-line controls retain editor, history and sync ow
     assert.equal(state.zoom.value, 1);
     await act(async () => button('返回侧栏').props.onClick());
     assert.equal(portal.parentNode, inlineParent);
+    assert.equal(dragExclusion(), undefined, 'the docked editor must not block window dragging');
     assert.equal(mounts, 1, 'expansion must not remount editor or reset undo history');
     assert.equal(unmounts, 0);
     assert.equal(reads, initialReads, 'moving the editor must not reopen the sync session');
@@ -258,7 +263,10 @@ test('sidebar view and selected-line controls retain editor, history and sync ow
     const guardProps = { ...props, sessionId: 'guard-session', boardId: 'board-a', boardName: 'Architecture', blocked: true, navigation: React.createElement('navigation-test'), registerLeaveGuard, signal: new AbortController().signal };
     await act(async () => renderer.update(React.createElement(Whiteboard, { ...guardProps, key: 'board-a' })));
     assert.ok(renderer.root.findByType('navigation-test'), 'navigation belongs inside the movable editor surface');
-    assert.equal(renderer.root.findByProps({ className: 'dsh-wb-canvas' }).props.inert, '', 'catalog transitions must freeze native canvas input');
+    const canvas = () => renderer.root.findByProps({ className: 'dsh-wb-canvas' });
+    assert.equal(canvas().props.inert, true, 'React 19 needs boolean inert to freeze canvas input');
+    await act(async () => renderer.update(React.createElement(Whiteboard, { ...guardProps, key: 'board-a', blocked: false })));
+    assert.equal(canvas().props.inert, false, 'input resumes after the catalog transition');
     assert.equal(rpcCalls.at(-1).boardId, 'board-a');
     nativeElements = [{ ...node, x: 55 }];
     state.selectedElementIds = {};

@@ -414,7 +414,7 @@ export function Whiteboard({ sessionId, boardId = 'default', boardName = '协作
     try { await syncRef.current.discardLocalAndReload(); }
     catch (error) { setStatus({ kind: 'offline', message: error.message }); }
   }
-  return <><div className="dsh-wb-mount" ref={mountRef} />{createPortal(<HeaderMenuContext.Provider value={menus}><section className="dsh-whiteboard" aria-label="AI 协作白板" onKeyDownCapture={onKeyDownCapture} onKeyDown={event => event.stopPropagation()}>
+  return <><div className="dsh-wb-mount" ref={mountRef} />{createPortal(<HeaderMenuContext.Provider value={menus}><section className="dsh-whiteboard" aria-label="AI 协作白板" data-window-drag-exclude={expanded ? '' : undefined} onKeyDownCapture={onKeyDownCapture} onKeyDown={event => event.stopPropagation()}>
     <header className="dsh-wb-header">
       {navigation || <strong title={boardName}>✎ {boardName}</strong>}
       <span className={`dsh-wb-status dsh-wb-status--${status.kind}`} role="status" title={status.message || LABELS[status.kind]}>{LABELS[status.kind] ?? status.kind}</span>
@@ -448,7 +448,7 @@ export function Whiteboard({ sessionId, boardId = 'default', boardName = '协作
       {status.kind === 'conflict' && <button onClick={reloadRemote}>加载服务器版本</button>}
       {!ready && status.kind === 'offline' && <button onClick={() => setRetry(n => n + 1)}>重新加载</button>}
     </div>}
-    <div className="dsh-wb-stage"><div className="dsh-wb-canvas" onPointerDownCapture={onReadingPointerDown} onDropCapture={blockReadingInput} onDragOverCapture={blockReadingInput} onPasteCapture={blockReadingInput} onCutCapture={blockReadingInput} inert={blocked ? '' : undefined} aria-busy={blocked || undefined} style={{ visibility: ready ? 'visible' : 'hidden' }}>
+    <div className="dsh-wb-stage"><div className="dsh-wb-canvas" onPointerDownCapture={onReadingPointerDown} onDropCapture={blockReadingInput} onDragOverCapture={blockReadingInput} onPasteCapture={blockReadingInput} onCutCapture={blockReadingInput} inert={blocked} aria-busy={blocked || undefined} style={{ visibility: ready ? 'visible' : 'hidden' }}>
       <Excalidraw excalidrawAPI={onApi} onChange={onChange} langCode="zh-CN" name={boardName}
         viewModeEnabled={reading} handleKeyboardGlobally={false} autoFocus={false} aiEnabled={false} validateEmbeddable={false}
         onLinkOpen={(_element, event) => event.preventDefault()}

@@ -9,7 +9,6 @@ export function apply(ctx) {
   const style = document.createElement('style');
   style.dataset.dshWhiteboard = 'true';
   style.textContent = excalidrawCss.replace(/url\((["']?)(?:\.\/)?fonts\//g, (_match, quote) => `url(${quote}/api/dsh-whiteboard-assets/fonts/`) + '\n' + whiteboardCss;
-  window.EXCALIDRAW_ASSET_PATH = '/api/dsh-whiteboard-assets/';
   ctx.effect(() => { document.head.append(style); return () => style.remove(); });
   const rpc = async (method, payload, signal) => {
     // One orphaned request must not permanently occupy BoardSync.inflight.

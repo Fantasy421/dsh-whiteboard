@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "DSH collaborative whiteboard",
+    "description": "Open 协作白板 in the right sidebar to draw or ask AI to edit diagrams in Standard mode. Boards are saved locally per session. The editor uses Chinese and does not support live multiplayer editing."
+  }
+}

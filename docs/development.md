@@ -19,17 +19,25 @@ npm pack
 | `npm test` | `node --test test/*.test.mjs` |
 | `npm run build` | `node scripts/build.mjs` |
 | `npm run check` | `npm test && npm run build` |
-| `npm pack` | 先经 `prepack` 再次运行 `npm run check`，然后创建 `dsh-whiteboard-0.3.0.tgz` |
+| `npm pack` | 先经 `prepack` 再次运行 `npm run check`，然后创建 `dsh-whiteboard-0.3.1.tgz` |
 
-`check` 运行测试并生成插件产物。当前包版本为 `0.3.0`，针对 DSH `0.2.1-rc.3` 的公开接口开发；宿主 peer 依赖使用 `^0.2.1-rc.3`。原生编辑器为 Excalidraw `0.18.0`，构建工具为 esbuild `0.25.12`。实际依赖与导出入口以[包配置](../package.json)为准。
+白板 `0.3.1` 的 `engines.dsh` 和 DSH peers 均为 `^0.3.0-rc.3`。使用宿主共享的 React / React DOM `^19.3.1`，不把 React 编进客户端。原生编辑器为 Excalidraw `0.18.0`，构建工具为 esbuild `0.25.12`。实际依赖与导出入口以[包配置](../package.json)为准。
+
+在 DSH 提供的 shell 环境下，构建后可额外运行[宿主集成检查](../scripts/check-dsh.mjs)（使用宿主 Node 运行时，需支持 `registerHooks`）：
+
+```bash
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" scripts/check-dsh.mjs
+```
+
+检查读取 `DSH_INSTALL_DIR` 中的实际兼容性检查器、工具 SDK 和 Connection，使用独立临时目录在进程内联通客户端 RPC 与服务端路由，不启动服务器、不修改 profile。
 
 测试与构建成功不代表当前桌面 GUI 已更新，也不等于真实浏览器验收。完整状态和待测项见[验证文档](verification.md)。
 
 ## 本地安装与 GUI 更新
 
-按[安装文档](installation.md#开发者本地构建与手动-profile-安装)安装本地产出的 tarball。先备份 profile，保持原包管理器与锁文件，不修改应用 ASAR。
+按[安装文档](installation.md#安装预构建包)安装本地产出的 tarball。使用插件管理器，不手动改 profile 或应用 ASAR。
 
-开发生成的文件不会自动更新已安装的 GUI。需要重新打包、安装，再重启/刷新原 DSH。不要另起一个 Web 服务器替代原 GUI，也不要用源码下载包代替预构建插件包。
+开发生成的文件不会自动更新通过 tarball 安装的插件。需要重新打包、安装，按管理器提示操作。不要另起一个 Web 服务器替代原 GUI，也不要用源码下载包代替预构建插件包。
 
 ## 源码结构
 

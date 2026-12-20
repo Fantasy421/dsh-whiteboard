@@ -1,18 +1,23 @@
 {
   "name": "dsh-whiteboard",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Human + AI Excalidraw whiteboard in the DeepSeek Harness sidebar",
   "type": "module",
   "license": "MIT",
+  "engines": { "dsh": "^0.3.0-rc.3" },
   "main": "./lib/index.js",
   "exports": {
     ".": "./lib/index.js",
     "./client": "./lib/client.js",
+    "./icon": "./icon.svg",
+    "./locale/*.json": "./locale/*.json",
     "./package.json": "./package.json",
     "./cordis.patch.yml": "./cordis.patch.yml"
   },
   "files": [
     "lib",
+    "icon.svg",
+    "locale/*.json",
     "src",
     "scripts",
     "test",
@@ -33,19 +38,19 @@
     "prepack": "npm run check"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh-client-connection": "^0.2.1-rc.3",
-    "@deepseek-ai/dsh-client-ui-sidebar-right": "^0.2.1-rc.3",
-    "@deepseek-ai/dsh-client-ui-slots": "^0.2.1-rc.3",
-    "@deepseek-ai/dsh-tools": "^0.2.1-rc.3",
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0"
+    "@deepseek-ai/dsh-client-connection": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-client-ui-sidebar-right": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-client-ui-slots": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-tools": "^0.3.0-rc.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@excalidraw/excalidraw": "0.18.0",
     "esbuild": "0.25.12",
-    "react": "18.3.1",
-    "react-dom": "18.3.1",
-    "react-test-renderer": "18.3.1"
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-test-renderer": "19.3.1"
   },
   "dsh": {
     "bundle": {
@@ -61,7 +66,8 @@
       "external": [
         "react",
         "react/jsx-runtime",
-        "react-dom"
+        "react-dom",
+        "react-dom/client"
       ]
     }
   }

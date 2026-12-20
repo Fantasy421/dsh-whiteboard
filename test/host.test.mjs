@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url';
 test('host adapter registers session-owned AI tools and authenticated-carrier route', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'dsh-wb-host-'));
   t.after(async () => { if (!directory.startsWith(join(tmpdir(), 'dsh-wb-host-'))) throw new Error('Unsafe cleanup'); await rm(directory, { recursive: true }); });
-  await writeFile(join(directory, 'assets-manifest.json'), '[]');
+  await writeFile(join(directory, 'assets-manifest.json'), '["fonts/Test/regular.woff2"]');
   // Mock only the registration helper, not the store/model/tool implementations.
   // import.meta.url is fixed to a test-owned assets location without creating a host module file.
   const result = await build({ entryPoints: [new URL('../src/index.mjs', import.meta.url).pathname], write: false, bundle: true, platform: 'node', format: 'esm',
@@ -25,11 +25,15 @@ test('host adapter registers session-owned AI tools and authenticated-carrier ro
   assert.deepEqual(host.inject, ['tools', 'connection']);
   assert.deepEqual([...tools.keys()], ['whiteboard_read', 'whiteboard_patch', 'whiteboard_list', 'whiteboard_manage']);
   assert.equal(routes[0].path, '/api/dsh-whiteboard');
-  const exec = sessionId => ({ agent: { session: { id: sessionId } }, signal: new AbortController().signal });
+  assert.equal(routes[1].path, '/api/dsh-whiteboard-assets/fonts/Test/regular.woff2');
+  for (const route of routes) assert.equal(route.requestBody, 'buffered', route.path);
+  const exec = id => ({ agent: { id }, signal: new AbortController().signal });
   const read = tools.get('whiteboard_read'), patch = tools.get('whiteboard_patch');
   await assert.rejects(() => read.execute({}, {}), /owning agent/);
   const initial = await read.execute({}, exec('alice'));
   assert.equal(initial.revision, 0);
+  assert.equal(initial.sessionId, 'alice');
+  assert.deepEqual(await read.execute({}, { agent: { session: { id: 'alice' } } }), initial);
   const added = await patch.execute({ baseRevision: 0, operations: [{ op: 'add', id: 'api', type: 'rectangle', x: 20, y: 20, text: 'API' }] }, exec('alice'));
   assert.equal(added.revision, 1); assert.ok(added.elements.some(e => e.text === 'API'));
   assert.equal((await read.execute({}, exec('bob'))).elements.length, 0);

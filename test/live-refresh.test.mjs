@@ -18,7 +18,7 @@ async function clientRpc(t, transport) {
   const output = join(root, 'node_modules', `.live-refresh-${process.pid}-${Math.random().toString(16).slice(2)}.mjs`);
   const previous = { document: globalThis.document, window: globalThis.window };
   globalThis.document = { createElement: () => ({ dataset: {}, remove() {} }), head: { append() {} } };
-  globalThis.window = {};
+  globalThis.window = { EXCALIDRAW_ASSET_PATH: '/another-editor/' };
   const result = await build({ entryPoints: [join(root, 'src/client.jsx')], bundle: true, write: false, platform: 'node', format: 'esm', conditions: ['production'], external: ['react', 'react-dom'], loader: { '.css': 'text', '.woff2': 'dataurl' }, plugins: [{ name: 'no-editor', setup(b) {
     b.onResolve({ filter: /\.\/Whiteboard\.jsx$/ }, () => ({ path: 'editor', namespace: 'stub' }));
     b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'export function Whiteboard() { return null; }' }));
@@ -35,6 +35,7 @@ async function clientRpc(t, transport) {
     inject: (_name, register) => register(),
     register: (definition, Component) => { if (definition.name === 'sidebar.right.pane.tab') Body = Component; },
   } });
+  assert.equal(window.EXCALIDRAW_ASSET_PATH, '/another-editor/', 'the plugin must not replace another editor’s font path');
   return Body({ sessionId: 'refresh-test', useTabInfo: () => ({ tab: { visible: true } }) }).props.rpc;
 }
 

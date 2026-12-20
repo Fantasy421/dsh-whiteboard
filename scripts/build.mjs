@@ -11,11 +11,13 @@ await build({ ...shared, absWorkingDir: root, entryPoints: ['src/index.mjs'], ou
 await build({
   ...shared, absWorkingDir: root, entryPoints: ['src/client.jsx'], outfile: 'lib/client.js', format: 'cjs',
   platform: 'browser', target: ['chrome120', 'safari17'], conditions: ['production'],
-  define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': '{}' },
+  jsx: 'automatic',
+  // Resolve the editor's fonts locally without mutating the shared DSH window.
+  define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': '{}', 'window.EXCALIDRAW_ASSET_PATH': '"/api/dsh-whiteboard-assets/"' },
   external: ['react', 'react/*', 'react-dom', 'react-dom/*'],
   loader: { '.css': 'text', '.woff2': 'dataurl', '.svg': 'dataurl', '.png': 'dataurl' },
   minify: true,
-  banner: { js: 'window.__ModuleLoader__.load({id:"dsh-whiteboard",factory:(require)=>{window.EXCALIDRAW_ASSET_PATH="/api/dsh-whiteboard-assets/";var module={exports:{}};var exports=module.exports;' },
+  banner: { js: 'window.__ModuleLoader__.load({id:"dsh-whiteboard",factory:(require)=>{var module={exports:{}};var exports=module.exports;' },
   footer: { js: ';return module.exports;}});' },
 });
 const fonts = join(root, 'node_modules/@excalidraw/excalidraw/dist/prod/fonts');

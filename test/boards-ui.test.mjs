@@ -4,8 +4,10 @@ import { build } from 'esbuild';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { writeFile, unlink } from 'node:fs/promises';
-import React from 'react';
-import { act, create } from 'react-test-renderer';
+import React, { act } from 'react';
+import { create } from 'react-test-renderer';
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const output = join(root, 'node_modules', `.boards-ui-${process.pid}.mjs`);

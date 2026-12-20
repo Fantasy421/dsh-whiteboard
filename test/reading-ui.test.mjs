@@ -4,8 +4,10 @@ import { build } from 'esbuild';
 import { writeFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import React from 'react';
-import { create, act } from 'react-test-renderer';
+import React, { act } from 'react';
+import { create } from 'react-test-renderer';
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 // Actual Whiteboard/BoardSync/reading overlay, native lifecycle + DOM stubs only.
 // Not browser layout or native pointer-engine acceptance evidence.

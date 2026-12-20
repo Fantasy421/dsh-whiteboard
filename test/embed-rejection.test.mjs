@@ -4,8 +4,10 @@ import { build } from 'esbuild';
 import { writeFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import React from 'react';
-import { create, act } from 'react-test-renderer';
+import React, { act } from 'react';
+import { create } from 'react-test-renderer';
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 // Lifecycle regression, NOT browser proof. Excalidraw 0.18.0 upstream bundle refs:
 // dist/dev/index.js:30535-30538: componentDidUpdate always calls props.onChange.
@@ -47,7 +49,7 @@ export const serializeAsJSON = () => '';
 test('unsupported embed rejection breaks native onChange feedback without losing draft or undo', async () => {
   const root = fileURLToPath(new URL('..', import.meta.url));
   const output = join(root, 'node_modules', `.embed-rejection-${process.pid}.mjs`);
-  const keys = ['document', 'window', 'localStorage', 'requestAnimationFrame', 'cancelAnimationFrame', 'queueMicrotask', '__embedRejection'];
+  const keys = ['document', 'window', 'localStorage', 'requestAnimationFrame', 'cancelAnimationFrame', '__embedRejection'];
   const previous = new Map(keys.map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
   const originalConsoleError = console.error;
   const anticipatedReactErrors = [];
@@ -89,9 +91,9 @@ test('unsupported embed rejection breaks native onChange feedback without losing
     globalThis.localStorage = { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) };
     globalThis.requestAnimationFrame = callback => setTimeout(callback, 0);
     globalThis.cancelAnimationFrame = clearTimeout;
-    // Explicitly hold only the rollback microtask queue: assertions can inspect
-    // synchronous lifecycle completion BEFORE allowing deferred repair to run.
-    globalThis.queueMicrotask = callback => pendingMicrotasks.push(callback);
+    // Intercept only the bundled editor's repairs. React 19's act schedules
+    // its own microtasks and must keep the real queue.
+    h.enqueue = callback => pendingMicrotasks.push(callback);
     globalThis.__embedRejection = h;
     console.error = (...args) => {
       const message = args.map(String).join(' ');
@@ -101,6 +103,7 @@ test('unsupported embed rejection breaks native onChange feedback without losing
     const result = await build({
       stdin: { contents: `export { Whiteboard } from './src/Whiteboard.jsx';`, resolveDir: root, loader: 'jsx' },
       bundle: true, write: false, format: 'esm', platform: 'node', external: ['react'],
+      define: { queueMicrotask: 'globalThis.__embedRejection.enqueue' },
       plugins: [{ name: 'native-rejection-lifecycle', setup(build) {
         build.onResolve({ filter: /^(@excalidraw\/excalidraw|react-dom)$/ }, args => ({ path: args.path, namespace: 'rejection-stub' }));
         build.onLoad({ filter: /.*/, namespace: 'rejection-stub' }, args => ({ loader: 'js', contents: args.path === 'react-dom'
