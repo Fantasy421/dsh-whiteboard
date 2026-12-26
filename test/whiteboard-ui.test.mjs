@@ -33,12 +33,14 @@ test('sidebar view and selected-line controls retain editor, history and sync ow
   let nativeElements = [];
   const changes = [];
   const api = { setActiveTool(tool) { state.activeTool = { ...state.activeTool, ...tool, customType: null, locked: false, lastActiveTool: null }; }, getAppState: () => state, getSceneElements: () => nativeElements.filter(e => !e.isDeleted), getSceneElementsIncludingDeleted: () => nativeElements, getFiles: () => ({}), addFiles() {}, history: { clear() { historyClears++; } }, refresh() { refreshes++; }, scrollToContent() {}, updateScene(change) { changes.push(change); if (change.elements) nativeElements = change.elements; Object.assign(state, change.appState); } };
+  const listeners = new Set();
+  api.onChange = listener => { listeners.add(listener); return () => listeners.delete(listener); };
   globalThis.__wbUi = { api, mount: () => mounts++, unmount: () => unmounts++ };
   let renderer;
   try {
     const result = await build({ stdin: { contents: `export { Whiteboard } from './src/Whiteboard.jsx'; export { HeaderMenu } from './src/header.jsx';`, resolveDir: root, loader: 'jsx' }, bundle: true, write: false, format: 'esm', platform: 'node', external: ['react'], plugins: [{ name: 'native-ui-stubs', setup(build) {
       build.onResolve({ filter: /^(@excalidraw\/excalidraw|react-dom)$/ }, args => ({ path: args.path, namespace: 'ui-stub' }));
-      build.onLoad({ filter: /.*/, namespace: 'ui-stub' }, args => ({ loader: 'js', contents: args.path === 'react-dom' ? `import React from 'react'; export const createPortal = (children, container) => React.createElement('portal', {container}, children);` : `import React from 'react'; export function Excalidraw(props) { React.useEffect(() => { globalThis.__wbUi.mount(); props.excalidrawAPI(globalThis.__wbUi.api); return () => globalThis.__wbUi.unmount(); }, []); return React.createElement('native-editor', props); } export function MainMenu({children}) {return children;} MainMenu.DefaultItems = {ClearCanvas: () => null, ToggleTheme: () => null}; export const CaptureUpdateAction = {NEVER:'NEVER',IMMEDIATELY:'IMMEDIATELY'}; export const newElementWith = (element,updates) => ({...element,...updates,version:(element.version??0)+1,versionNonce:(element.versionNonce??0)+1,updated:Date.now()}); export const restoreElements = elements => elements; export const exportToBlob = () => null; export const exportToSvg = () => null; export const serializeAsJSON = () => '';` }));
+      build.onLoad({ filter: /.*/, namespace: 'ui-stub' }, args => ({ loader: 'js', contents: args.path === 'react-dom' ? `import React from 'react'; export const createPortal = (children, container) => React.createElement('portal', {container}, children);` : `import React from 'react'; export function Excalidraw(props) { React.useEffect(() => { globalThis.__wbUi.mount(); props.excalidrawAPI(globalThis.__wbUi.api); return () => globalThis.__wbUi.unmount(); }, []); return React.createElement('native-editor', props); } export function MainMenu({children}) {return children;} MainMenu.DefaultItems = {ClearCanvas: () => null, ToggleTheme: () => null}; export const CaptureUpdateAction = {NEVER:'NEVER',IMMEDIATELY:'IMMEDIATELY'}; export const newElementWith = (element,updates) => ({...element,...updates,version:(element.version??0)+1,versionNonce:(element.versionNonce??0)+1,updated:Date.now()}); export const restoreElements = elements => elements; export const exportToCanvas = () => null, getCommonBounds = () => [0,0], exportToBlob = () => null; export const exportToSvg = () => null; export const serializeAsJSON = () => '';` }));
     } }] });
     await writeFile(output, result.outputFiles[0].text);
     const { Whiteboard, HeaderMenu } = await import(pathToFileURL(output).href);
@@ -50,7 +52,13 @@ test('sidebar view and selected-line controls retain editor, history and sync ow
       rpcCalls.push({ method, ...payload }); requestSignals.push(signal);
       const key = JSON.stringify([payload.sessionId, payload.boardId]);
       let board = scenes.get(key) ?? { sessionId: payload.sessionId, boardId: payload.boardId, revision: 0, elements: [], files: {}, selectedIds: [] };
-      if (method === 'save') { saves++; if (rejectWrites) throw new Error('offline'); board = { ...board, ...structuredClone(payload.scene), revision: board.revision + 1 }; scenes.set(key, board); }
+      if (method === 'save') {
+        saves++;
+        if (rejectWrites instanceof Error) throw rejectWrites;
+        if (rejectWrites) throw new Error('offline');
+        board = { ...board, ...structuredClone(payload.scene), revision: board.revision + 1 };
+        scenes.set(key, board);
+      }
       else reads++;
       return structuredClone(board);
     };
@@ -244,6 +252,7 @@ test('sidebar view and selected-line controls retain editor, history and sync ow
     state.selectedElementIds = { route: true };
     await act(async () => editor().props.onChange(nativeElements, state, {}));
     assert.equal(button('连线：折线'), undefined, 'locked lines must not expose convenience conversion controls');
+    assert.equal(button('整理连线').props.disabled, true, 'a locked selection never falls back to routing the entire board');
     // Native webpage placement creates an element AND keeps gesture references
     // in AppState. Rejecting only the elements must not leave dangling editor state.
     const draftBeforeEmbed = structuredClone(nativeElements);
@@ -283,13 +292,88 @@ test('sidebar view and selected-line controls retain editor, history and sync ow
     await act(async () => { allowed = await guards.get('board-a')(); });
     assert.equal(allowed, false, 'editing text must finish before switching boards');
     state.editingTextElement = null;
+    rejectWrites = Object.assign(new Error('Element identity is immutable: unchanged'), { code: 'whiteboard/validation' });
+    nativeElements = [{ ...node, x: 56 }];
+    await act(async () => editor().props.onChange(nativeElements, state, {}));
+    const rejectedAt = saves;
+    await act(async () => { allowed = await guards.get('board-a')(); });
+    assert.equal(allowed, false);
+    assert.equal(saves, rejectedAt + 1, 'the leave guard must not loop on rejected input');
+    const notice = () => renderer.root.findAllByProps({ className: 'dsh-wb-notice' })[0];
+    assert.match(notice().children[0], /版本.*草稿/);
+    const actions = notice().findAllByType('button');
+    assert.deepEqual(actions.map(b => b.children[0]), ['重试保存', '导出草稿', '加载服务器版本']);
+    rejectWrites = false;
+    await act(async () => actions[0].props.onClick());
+    assert.equal(notice(), undefined);
+    assert.equal(scenes.get(JSON.stringify(['guard-session', 'board-a'])).elements[0].x, 56);
     const clearsBeforeBoardSwitch = historyClears;
-    await act(async () => renderer.update(React.createElement(Whiteboard, { ...guardProps, key: 'board-b', boardId: 'board-b' })));
+    await act(async () => renderer.update(React.createElement(Whiteboard, { ...guardProps, key: 'board-b', boardId: 'board-b', blocked: false })));
     assert.equal(guards.has('board-a'), false);
     assert.ok(guards.has('board-b'));
     assert.deepEqual(nativeElements, [], 'another board must not receive the previous native scene');
     assert.ok(historyClears > clearsBeforeBoardSwitch, 'each board occurrence starts a separate native undo history');
     assert.equal(rpcCalls.at(-1).boardId, 'board-b');
+    const notify = async () => act(async () => {
+      editor().props.onChange(nativeElements, state, {});
+      for (const listener of listeners) listener(nativeElements, state, {});
+      await new Promise(resolve => setTimeout(resolve, 8));
+    });
+    const horizontal = { ...plain, x: 20, y: 100 }, vertical = { ...plain, id: 'vertical', x: 120, y: 0, width: 0, height: 200, points: [[0, 0], [0, 200]] };
+    nativeElements = [horizontal, vertical];
+    const initialUpdates = changes.length;
+    await notify();
+    const bridges = () => renderer.root.findAllByProps({ className: 'dsh-wb-bridges' });
+    assert.equal(bridges().length, 1);
+    assert.equal(bridges()[0].findAllByType('path').length, 4);
+    assert.match(bridges()[0].findAllByType('path').at(-1).props.d, / A 8 8 /);
+    state.zoom = { value: 2 };
+    await notify();
+    assert.equal(bridges()[0].findByType('g').props.transform, 'translate(40 -60) scale(2)');
+    assert.equal(changes.length, initialUpdates, 'bridges never write native elements');
+    await openTools();
+    await act(async () => button('跨线桥').props.onClick());
+    assert.equal(bridges().length, 0);
+    await act(async () => button('跨线桥').props.onClick());
+    const secondLine = { ...horizontal, id: 'parallel' };
+    const sameBoard = { ...guardProps, key: 'board-b', boardId: 'board-b', blocked: false };
+    const locale = { getSnapshot: () => ({ active: 'en' }), subscribe: () => () => {} };
+    const priorMounts = mounts;
+    await act(async () => renderer.update(React.createElement(Whiteboard, { ...sameBoard, locale })));
+    assert.equal(button('Line jumps').props['aria-pressed'], true);
+    await act(async () => button('Auto-route').props.onClick());
+    await act(async () => renderer.update(React.createElement(Whiteboard, sameBoard)));
+    assert.equal(mounts, priorMounts, 'host locale changes keep the active editor');
+    assert.equal(button('自动绕线').props['aria-pressed'], false);
+    await act(async () => editor().props.onPointerDown());
+    nativeElements = [horizontal, vertical, secondLine];
+    await notify();
+    await act(async () => { editor().props.onPointerUp(); await new Promise(resolve => setTimeout(resolve, 10)); });
+    assert.equal(nativeElements[2].points.length, 2, 'routing can be turned off for intentionally coincident lines');
+    nativeElements = [horizontal, vertical];
+    await notify();
+    await act(async () => button('自动绕线').props.onClick());
+    await act(async () => editor().props.onPointerDown());
+    nativeElements = [horizontal, vertical, secondLine, deleted];
+    await notify();
+    assert.equal(nativeElements[2].points.length, 2, 'no routing during pointer motion');
+    await act(async () => { editor().props.onPointerUp(); await new Promise(resolve => setTimeout(resolve, 10)); });
+    assert.ok(nativeElements[2].points.length > 2, 'route the new line only after the native gesture ends');
+    assert.deepEqual(nativeElements[0], horizontal);
+    assert.deepEqual(nativeElements[3], deleted);
+    assert.equal(changes.at(-1).captureUpdate, 'IMMEDIATELY');
+    nativeElements = [horizontal, vertical, secondLine, deleted]; // native undo
+    await notify();
+    assert.equal(nativeElements[2].points.length, 2, 'undo is not a fresh drawing gesture');
+    state.selectedElementIds = { unchanged: true };
+    nativeElements.push(node);
+    await notify();
+    assert.equal(button('整理连线').props.disabled, true, 'a node selection must not imply all lines');
+    state.selectedElementIds = {};
+    await notify();
+    await act(async () => button('整理连线').props.onClick());
+    assert.ok(nativeElements[2].points.length > 2, 'manual cleanup works on an existing diagram');
+    assert.deepEqual(nativeElements[3], deleted);
     const alreadyClosed = new AbortController(); alreadyClosed.abort();
     await act(async () => renderer.update(React.createElement(Whiteboard, { ...props, key: 'closed', signal: alreadyClosed.signal })));
     await act(async () => button('大屏编辑').props.onClick());

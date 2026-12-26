@@ -19,9 +19,9 @@ npm pack
 | `npm test` | `node --test test/*.test.mjs` |
 | `npm run build` | `node scripts/build.mjs` |
 | `npm run check` | `npm test && npm run build` |
-| `npm pack` | 先经 `prepack` 再次运行 `npm run check`，然后创建 `dsh-whiteboard-0.3.1.tgz` |
+| `npm pack` | 先经 `prepack` 再次运行 `npm run check`，然后创建 `dsh-whiteboard-0.4.0.tgz` |
 
-白板 `0.3.1` 的 `engines.dsh` 和 DSH peers 均为 `^0.3.0-rc.3`。使用宿主共享的 React / React DOM `^19.3.1`，不把 React 编进客户端。原生编辑器为 Excalidraw `0.18.0`，构建工具为 esbuild `0.25.12`。实际依赖与导出入口以[包配置](../package.json)为准。
+白板 `0.4.0` 的 `engines.dsh` 和 DSH peers 均为 `^0.3.0-rc.3`。使用宿主共享的 React / React DOM `^19.3.1`，不把 React 编进客户端。原生编辑器为 Excalidraw `0.18.0`，构建工具为 esbuild `0.25.12`。实际依赖与导出入口以[包配置](../package.json)为准。
 
 在 DSH 提供的 shell 环境下，构建后可额外运行[宿主集成检查](../scripts/check-dsh.mjs)（使用宿主 Node 运行时，需支持 `registerHooks`）：
 
@@ -45,6 +45,8 @@ ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" scripts/check-dsh.mjs
 | --- | --- |
 | [host 与工具](../src/index.mjs) | 工具注册、会话身份绑定、认证载体路由、字体服务 |
 | [模型](../src/model.mjs) | 原生 Excalidraw 元素、图形/绑定/安全校验、原子增量操作 |
+| [自动绕线](../src/auto-route.mjs) / [几何](../src/routing.mjs) | 识别本次受影响的线，避让节点、分离重合路径、保护手工拐点 |
+| [交叉检测](../src/bridges.mjs) / [跨线桥](../src/BridgeOverlay.jsx) / [绘制](../src/bridge-paint.mjs) | 视图和图片导出使用相同的几何，不添加可编辑元素 |
 | [存储](../src/store.mjs) | 按会话串行、版本比较、原子写入、磁盘恢复 |
 | [多白板存储](../src/workspace.mjs) | 独立目录 CAS、旧图兼容、目录管理 |
 | [白板导航](../src/Boards.jsx) | 搜索、管理与安全切换 |

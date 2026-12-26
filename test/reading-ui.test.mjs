@@ -33,7 +33,7 @@ MainMenu.DefaultItems={ClearCanvas:()=>null,ToggleTheme:()=>null};
 export const CaptureUpdateAction={NEVER:'NEVER',IMMEDIATELY:'IMMEDIATELY'};
 export const restoreElements=e=>e;
 export const newElementWith=(e,u)=>({...e,...u});
-export const exportToBlob=()=>null,exportToSvg=()=>null,serializeAsJSON=()=>'';`;
+export const exportToCanvas=()=>null,getCommonBounds=()=>[0,0],exportToBlob=()=>null,exportToSvg=()=>null,serializeAsJSON=()=>'';`;
 
 test('reading clicks highlight direct relations without native edits, writes, lost selection or ownership leaks', async () => {
   const root=fileURLToPath(new URL('..',import.meta.url));

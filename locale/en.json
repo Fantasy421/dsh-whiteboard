@@ -1,6 +1,16 @@
 {
   "meta": {
     "title": "DSH collaborative whiteboard",
-    "description": "Open 协作白板 in the right sidebar to draw or ask AI to edit diagrams in Standard mode. Boards are saved locally per session. The editor uses Chinese and does not support live multiplayer editing."
+    "description": "Open 协作白板 in the right sidebar to draw or ask AI to edit diagrams in Standard mode. Supports automatic routing, line jumps and multiple local boards. The editor uses Chinese and does not support live multiplayer editing."
+  },
+  "layout": {
+    "group": "Connector layout", "auto": "Auto-route", "bridges": "Line jumps", "on": "On", "off": "Off",
+    "arrange": "Route connectors", "selected": "Route selection", "all": "Route all",
+    "enabled": "Routes on release. ", "disabled": "Manual drawing will not auto-route. ", "visual": "Line jumps only change how crossings look.",
+    "recalculate": "Replaces bends on selected polylines. You can undo this.", "choose": "Select unlocked connectors, or clear the selection to route the whole board.",
+    "preserve": "Routes straight and automatic lines, keeping manual bends. You can undo this.",
+    "busy": "Finish drawing or editing text before routing.", "done": "Routed {count} connectors. You can undo this.", "unchanged": "No connectors to adjust. Nothing changed.",
+    "retry": "Retry save", "backup": "Export draft", "reload": "Load saved version",
+    "discard": "Discard unsaved edits and load the saved version? Export a copy of your draft first."
   }
 }

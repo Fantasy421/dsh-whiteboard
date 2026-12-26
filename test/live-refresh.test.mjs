@@ -108,6 +108,69 @@ test('a timed-out committed save recovers via CAS without duplicate writes or lo
   assert.equal(sync.base.revision, 2, 'late acknowledgements cannot roll back current state');
 });
 
+test('native brush changes and edits during JSON save do not conflict or replay the editor', async t => {
+  const { store, respond } = await fixture(t);
+  await store.patch('draw', 0, [{ op: 'add', id: 'a', type: 'rectangle' }]);
+  const rpc = await clientRpc(t, (_path, _method, payload) => respond(payload));
+  const displayed = [];
+  const sync = new BoardSync({ read: () => rpc('get', { sessionId: 'draw' }),
+    write: (baseRevision, scene) => rpc('save', { sessionId: 'draw', baseRevision, scene }),
+    normalize: scene => ({ ...scene, elements: scene.elements.map(e => ({ ...e, boundElements: e.boundElements ?? [] })) }),
+    onScene: scene => displayed.push(scene) });
+  t.after(() => sync.dispose());
+  await sync.start();
+  const a = sync.local.elements[0];
+  const edit = (x, seed = a.seed) => sync.observe({ ...sync.local, elements: [{ ...a, x, seed, roughness: 0, version: a.version + x, boundElements: null, customData: undefined }] });
+  edit(1);
+  const save = sync.tick();
+  edit(2);
+  await save;
+  assert.equal(sync.paused, false);
+  assert.equal(sync.dirty, true);
+  await sync.tick();
+  edit(3, a.seed + 1);
+  await sync.tick();
+  assert.equal(sync.dirty, false);
+  assert.equal((await store.get('draw')).elements[0].seed, a.seed + 1);
+  assert.equal(displayed.length, 1, 'no native updateScene for a save echo');
+});
+
+test('a rejected restore keeps one stable warning and draft until corrected, not an offline retry loop', async t => {
+  const { store, respond } = await fixture(t);
+  const initial = await store.patch('draw', 0, [{ op: 'add', id: 'a', type: 'rectangle' }]);
+  const deleted = await store.save('draw', 1, { elements: [] });
+  const statuses = [];
+  let saves = 0;
+  const rpc = await clientRpc(t, (_path, _method, payload) => respond(payload));
+  const sync = new BoardSync({ read: () => rpc('get', { sessionId: 'draw' }),
+    write: (baseRevision, scene) => { saves++; return rpc('save', { sessionId: 'draw', baseRevision, scene }); },
+    onScene() {}, onStatus: (kind, message) => statuses.push([kind, message]) });
+  t.after(() => sync.dispose());
+  await sync.start();
+  sync.observe(sceneOf(initial));
+  for (let i = 0; i < 5; i++) { await sync.tick(); sync.observe(sceneOf(initial)); }
+  assert.equal(saves, 1);
+  assert.equal(statuses.at(-1)[0], 'rejected');
+  assert.match(statuses.at(-1)[1], /草稿/);
+  assert.equal(sync.dirty, true);
+  assert.equal(sync.uncertainWrite, null);
+  assert.equal((await store.get('draw')).revision, 2);
+  const corrected = sceneOf(initial);
+  corrected.elements[0].version = deleted.elements[0].version + 1;
+  sync.observe(corrected);
+  await sync.tick();
+  assert.equal(saves, 2);
+  assert.equal(sync.dirty, false);
+});
+
+test('oversized native drafts are validation failures before transport, not offline retries', async t => {
+  let calls = 0;
+  const rpc = await clientRpc(t, () => { calls++; throw new Error('HTTP 413'); });
+  const scene = { elements: [{ type: 'text', text: '图'.repeat(3200000) }], files: {}, selectedIds: [] };
+  await assert.rejects(rpc('save', { sessionId: 's', baseRevision: 0, scene }), { code: 'whiteboard/validation' });
+  assert.equal(calls, 0);
+});
+
 test('owner abort cancels RPC even if the underlying transport never settles', async t => {
   let transportSignal, calls = 0;
   const rpc = await clientRpc(t, (_path, _method, _payload, signal) => {

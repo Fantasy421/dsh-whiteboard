@@ -391,6 +391,44 @@ test('native elbow arrow conversion is validated, detached and cleans fixed rout
   assert.deepEqual(board, snapshot);
 });
 
+test('default connectors avoid obstacles, split coincident runs, follow moved nodes and keep labels bound', () => {
+  const board = applyOperations(emptyBoard('diagram'), [
+    ...['a', 'b'].map((id, i) => ({ op: 'add', type: 'rectangle', id, x: i * 600, width: 100 })),
+    ...['first', 'second', 'third'].map(id => ({ op: 'add', type: 'arrow', id, startId: 'a', endId: 'b', text: id })),
+  ]);
+  assert.equal(new Set(['first', 'second', 'third'].map(id => JSON.stringify(find(board, id).points))).size, 3);
+  const blocked = applyOperations(board, [{ op: 'add', type: 'rectangle', id: 'block', x: 260, width: 120 }]);
+  for (const id of ['first', 'second', 'third']) {
+    const edge = find(blocked, id), label = find(blocked, id + '__label');
+    assert.ok(edge.points.length > 2);
+    assert.ok(Math.abs(linearPathMidpoint(edge)[1] - 50) > 50);
+    assert.deepEqual([label.x + label.width / 2, label.y + label.height / 2], linearPathMidpoint(edge));
+    assert.equal(edge.endBinding.elementId, 'b');
+  }
+  assert.deepEqual(applyOperations(blocked, []).elements, blocked.elements);
+  const clear = applyOperations(blocked, [{ op: 'update', id: 'block', y: 400 }]);
+  assert.equal(find(clear, 'first').points.length, 2);
+  const manual = applyOperations(blocked, [{ op: 'update', id: 'first', lineStyle: 'straight' }]);
+  assert.equal(find(manual, 'first').points.length, 2);
+  const custom = structuredClone(blocked);
+  find(custom, 'first').points[1][1] += 17; // a native hand edit on a previously computed route
+  const moved = applyOperations(custom, [{ op: 'update', id: 'block', y: 400 }]);
+  assert.deepEqual(find(moved, 'first').points, find(custom, 'first').points);
+});
+
+test('new generated polylines separate while explicit bends, straight lines and curves stay manual', () => {
+  const operations = ['auto', 'other', 'explicit', 'straight', 'curved'].map(id => ({
+    op: 'add', type: 'line', id, lineStyle: ['straight', 'curved'].includes(id) ? id : 'polyline',
+    points: id === 'explicit' ? [[0, 0], [100, -80], [200, 0]] : [[0, 0], [200, 0]],
+  }));
+  const board = applyOperations(emptyBoard('lanes'), operations);
+  assert.notDeepEqual(find(board, 'auto').points, find(board, 'other').points);
+  assert.ok(find(board, 'other').points.length > 2);
+  assert.deepEqual(find(board, 'explicit').points, operations[2].points);
+  assert.equal(find(board, 'straight').points.length, 2);
+  assert.equal(find(board, 'curved').roundness.type, 2);
+});
+
 test('scene enforces element count and UTF-8 JSON byte limits', () => {
   rejected(() => validateScene(scene(Array.from({ length: 2001 }, (_, i) => shape(`n${i}`)))));
   rejected(() => validateScene({ ...scene(), large: 'x'.repeat(MAX_SCENE_BYTES) }));

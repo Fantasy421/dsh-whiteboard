@@ -41,6 +41,7 @@ MainMenu.DefaultItems = {ClearCanvas: () => null, ToggleTheme: () => null};
 export const CaptureUpdateAction = {NEVER:'NEVER', IMMEDIATELY:'IMMEDIATELY'};
 export const restoreElements = elements => elements;
 export const newElementWith = (element, updates) => ({...element, ...updates});
+export const exportToCanvas = () => null, getCommonBounds = () => [0,0];
 export const exportToBlob = () => null;
 export const exportToSvg = () => null;
 export const serializeAsJSON = () => '';

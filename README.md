@@ -29,26 +29,30 @@ AI 生成的节点和连线仍然可以选中、拖动和编辑。你先画一�
 | **阅读模式** | 从「更多」进入，点击节点，高亮它直接相连的节点和连线；点击空白或按 Esc 清除高亮。 |
 | **一个会话，多张白板** | 按主题新建、重命名、搜索和切换，流程图、架构图和待办清单各有位置。 |
 | **侧栏与大屏** | 在聊天旁随手画，复杂内容切到大屏编辑；管理和次要操作默认收起。 |
+| **自动绕线** | 新连线遇到节点或与其他线重叠时，尝试绕开、分道。旧图可在「···」里整理全图或选中的连线。 |
+| **跨线桥** | 在合适的交叉点，上层线条会拱起一小段，表示两线交叉而不相连。可单独关闭。 |
 | **曲线与折线** | 支持原生可编辑连线，AI 可指定线型；选中连线后也可在「更多」中转换。 |
 | **保存与导出** | 按会话和白板在本地保存，支持导出 PNG、SVG 和 `.excalidraw` 源文件。 |
 | **增量修改** | 不必每次重画整张图；同一对象发生修改冲突时暂停同步并保留草稿，避免静默覆盖。 |
 
-阅读模式只高亮直接连接的一跳关系，不改变图形本身；曲线与折线支持手动排版，不是自动避障布线。
+**已有图线条重叠？** 先点空白取消选择，再点「··· → 整理全图连线」。这会保留手工折线；若只想重排几条线，选中它们再点「整理选中连线」，允许重算所选折线的拐点。整理可撤销，打开旧图本身不会重排。
+
+手绘自动绕线在松手后执行，可在「···」里关闭。空间不足时保留原路径。跨线桥不改变线的绑定；靠近箭头、文字、拐角、密集交叉处或曲线上会跳过。无画框的 PNG/SVG 导出可带桥，可编辑源文件只保存真实线条。
 
 ## 安装
 
-白板 **0.3.1** 适配 DSH **`0.3.0-rc.3`** 和 React 19。旧白板 `0.3.0` 面向 DSH `0.2.x`，无法通过新宿主的版本检查。原有白板无需转换。
+白板 **0.4.0** 适配 DSH **`0.3.0-rc.3`** 和 React 19。旧白板 `0.3.0` 面向 DSH `0.2.x`，无法通过新宿主的版本检查。原有白板无需转换。
 
-在 DSH 的「插件 → 添加插件」中填入本地预构建包 `dsh-whiteboard-0.3.1.tgz` 的**绝对路径**。从源码构建见[开发](#开发)。如 [Releases](https://github.com/Fantasy421/dsh-whiteboard/releases) 已列出 v0.3.1 的同名附件，也可直接粘贴以下地址：
+在 DSH 的「插件 → 添加插件」中填入本地预构建包 `dsh-whiteboard-0.4.0.tgz` 的**绝对路径**。从源码构建见[开发](#开发)。如 [Releases](https://github.com/Fantasy421/dsh-whiteboard/releases) 已列出 v0.4.0 的同名附件，也可直接粘贴以下地址：
 
 ```text
-https://github.com/Fantasy421/dsh-whiteboard/releases/download/v0.3.1/dsh-whiteboard-0.3.1.tgz
+https://github.com/Fantasy421/dsh-whiteboard/releases/download/v0.4.0/dsh-whiteboard-0.4.0.tgz
 ```
 
 或在完全退出桌面版后使用匹配版本的 CLI（同样需先确认附件已发布）：
 
 ```bash
-dsh plugin --profile desktop add https://github.com/Fantasy421/dsh-whiteboard/releases/download/v0.3.1/dsh-whiteboard-0.3.1.tgz
+dsh plugin --profile desktop add https://github.com/Fantasy421/dsh-whiteboard/releases/download/v0.4.0/dsh-whiteboard-0.4.0.tgz
 ```
 
 > **不要只输入 `dsh-whiteboard`。** npm 上同名 `0.0.1` 是其他作者的占位包，不是本项目。仓库源码 ZIP 也不能代替预构建安装包。

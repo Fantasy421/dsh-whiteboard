@@ -2,10 +2,12 @@ import React from 'react';
 import excalidrawCss from '@excalidraw/excalidraw/index.css';
 import whiteboardCss from './style.css';
 import { Boards } from './Boards.jsx';
+import { MAX_SCENE_BYTES } from './scene.mjs';
 export const name = 'dsh-whiteboard';
 export const inject = ['slots', 'sidebarRightTabs', 'sidebarRight', 'connection'];
 
 export function apply(ctx) {
+  const locale = ctx.get?.('locale');
   const style = document.createElement('style');
   style.dataset.dshWhiteboard = 'true';
   style.textContent = excalidrawCss.replace(/url\((["']?)(?:\.\/)?fonts\//g, (_match, quote) => `url(${quote}/api/dsh-whiteboard-assets/fonts/`) + '\n' + whiteboardCss;
@@ -28,6 +30,13 @@ export function apply(ctx) {
     try {
       const result = await Promise.race([cancelled, Promise.resolve().then(() => {
         controller.signal.throwIfAborted();
+        // Avoid a transport-level HTTP 413 being mistaken for a lost save.
+        if (method === 'save' && payload.scene) {
+          const json = JSON.stringify(payload.scene);
+          if (json.length * 3 > MAX_SCENE_BYTES && new TextEncoder().encode(json).length > MAX_SCENE_BYTES) {
+            throw Object.assign(new Error('白板超过 8 MiB，请减少图片或图形'), { code: 'whiteboard/validation' });
+          }
+        }
         return ctx.connection.rpc.call('/api', 'dsh-whiteboard', { method, payload }, controller.signal);
       })]);
       if (!result.ok) {
@@ -44,7 +53,7 @@ export function apply(ctx) {
   };
   function Body({ sessionId, useTabInfo }) {
     const { tab } = useTabInfo();
-    return <Boards key={sessionId} sessionId={sessionId} rpc={rpc} visible={tab.visible} signal={tab.signal} />;
+    return <Boards key={sessionId} sessionId={sessionId} rpc={rpc} visible={tab.visible} signal={tab.signal} locale={locale} />;
   }
   function Title() { return '协作白板'; }
   ctx.effect(() => ctx.sidebarRightTabs.register({

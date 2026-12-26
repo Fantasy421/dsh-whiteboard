@@ -1,32 +1,43 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { zoomAtCenter, MIN_ZOOM, MAX_ZOOM } from './viewport.mjs';
-import { Excalidraw, MainMenu, CaptureUpdateAction, restoreElements, newElementWith, exportToBlob, exportToSvg, serializeAsJSON } from '@excalidraw/excalidraw';
+import { Excalidraw, MainMenu, CaptureUpdateAction, restoreElements, newElementWith, exportToBlob, exportToCanvas, exportToSvg, getCommonBounds, serializeAsJSON } from '@excalidraw/excalidraw';
 import { LINE_STYLES, styleLinearElement, linearPathMidpoint } from './linear.mjs';
+import { routeLines } from './routing.mjs';
+import { automatic, isAutomatic, routeGesture } from './auto-route.mjs';
+import { BridgeOverlay } from './BridgeOverlay.jsx';
+import { appendBridges, bridgePaths, paintBridges } from './bridge-paint.mjs';
 import { BoardSync } from './sync.mjs';
 import { safeNativeInput } from './scene.mjs';
 import { recoveryFor } from './recovery.mjs';
 import { HeaderMenu, HeaderMenuContext } from './header.jsx';
 import { hitReadingNode, readingNeighborhood } from './reading.mjs';
 import { ReadingOverlay } from './ReadingOverlay.jsx';
+import zh from '../locale/zh.json';
+import en from '../locale/en.json';
 const idleForReading = state => state && !state.editingTextElement && !state.editingLinearElement && !state.newElement && !state.multiElement && !state.isResizing && !state.isRotating && !state.selectedElementsAreBeingDragged && !state.openDialog;
 const readingViewport = state => ({ zoom: state.zoom?.value ?? 1, scrollX: state.scrollX ?? 0, scrollY: state.scrollY ?? 0, frameEnabled: state.frameRendering?.enabled !== false, frameClip: state.frameRendering?.clip !== false });
 const LINE_LABELS = { straight: '直线', curved: '曲线', polyline: '折线' };
 const editableLine = element => !element.isDeleted && !element.locked && ['line', 'arrow'].includes(element.type);
 const normalizeScene = scene => JSON.parse(JSON.stringify({ ...scene, elements: restoreElements(scene.elements, null, { repairBindings: true }) }));
 
-const LABELS = { loading: '正在加载', saved: '已保存', dirty: '待保存', saving: '保存中', offline: '离线 · 正在重试', conflict: '修改冲突 · 已暂停同步', warning: '备份提醒' };
+const LABELS = { loading: '正在加载', saved: '已保存', dirty: '待保存', saving: '保存中', offline: '离线重试中', conflict: '修改冲突', rejected: '未保存', warning: '提醒' };
 function download(blob, name) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a'); a.href = url; a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
-export function Whiteboard({ sessionId, boardId = 'default', boardName = '协作白板', rpc, visible = true, signal, navigation = null, navigationNotice = null, registerLeaveGuard, blocked = false }) {
+export function Whiteboard({ sessionId, boardId = 'default', boardName = '协作白板', rpc, visible = true, signal, navigation = null, navigationNotice = null, registerLeaveGuard, blocked = false, locale }) {
+  const subscribe = useCallback(fn => locale?.subscribe(fn) ?? (() => {}), [locale]);
+  const language = React.useSyncExternalStore(subscribe, () => locale?.getSnapshot().active ?? 'zh');
+  const labels = (language.startsWith('en') ? en : zh).layout;
   const [api, setApi] = useState(null);
   const [status, setStatus] = useState({ kind: 'loading', message: '' });
   const [fullscreen, setFullscreen] = useState(false);
   const [zoom, setZoom] = useState(1);
-  const [lineSelection, setLineSelection] = useState({ count: 0, style: null });
+  const [lineSelection, setLineSelection] = useState({ count: 0, style: null, any: false });
+  const [bridges, setBridges] = useState(true), [routing, setRouting] = useState(true);
+  const gestureRef = useRef(null), finishTimer = useRef(null);
   const [menu, setMenu] = useState(null);
   const [reading, setReading] = useState(false), [readingFocus, setReadingFocus] = useState(null);
   const [readingScene, setReadingScene] = useState([]), [readingView, setReadingView] = useState({ zoom: 1, scrollX: 0, scrollY: 0 });
@@ -56,14 +67,25 @@ export function Whiteboard({ sessionId, boardId = 'default', boardName = '协作
   const [ready, setReady] = useState(false);
   visibleRef.current = visible;
   const onApi = useCallback(value => setApi(value), []);
-  const finishInteraction = useCallback(() => {
+  const warn = useCallback(message => {
+    // A transient warning must not replace the only way to recover a draft.
+    if (syncRef.current?.paused || syncRef.current?.rejected) api?.setToast?.({ message });
+    else setStatus(prev => prev.kind === 'warning' && prev.message === message ? prev : { kind: 'warning', message });
+  }, [api]);
+  const finishInteraction = useCallback(event => {
     if (!busyRef.current) return;
     busyRef.current = false;
     const sync = syncRef.current;
+    const gesture = gestureRef.current;
+    gestureRef.current = null;
     clearTimeout(timerRef.current);
     // Let native pointer-up/finalization handlers finish before syncing a scene.
-    timerRef.current = setTimeout(() => {
-      if (visibleRef.current && !busyRef.current && syncRef.current === sync) void sync?.tick();
+    clearTimeout(finishTimer.current);
+    finishTimer.current = setTimeout(() => {
+      finishTimer.current = null;
+      if (!visibleRef.current || busyRef.current || syncRef.current !== sync || sync?.disposed) return;
+      if (event?.type !== 'pointercancel' && event?.type !== 'blur' && !blockedRef.current && !readingRef.current) gesture?.();
+      void sync?.tick();
     }, 0);
   }, []);
   useEffect(() => {
@@ -87,7 +109,12 @@ export function Whiteboard({ sessionId, boardId = 'default', boardName = '协作
       write: (baseRevision, scene) => rpc('save', { sessionId, boardId, baseRevision, scene }, requests.signal),
       recovery: recoveryFor(sessionId, boardId),
       normalize: normalizeScene,
-      onStatus: (kind, message = '') => { if (alive) setStatus({ kind, message }); },
+      busy: () => busyRef.current || finishTimer.current != null || !idleForReading(api.getAppState()),
+      onStatus: (kind, message = '') => {
+        if (!alive) return;
+        if (kind === 'warning') return warn(message);
+        setStatus(prev => (prev.kind === kind && prev.message === message) || (prev.kind === 'offline' && kind === 'saving') ? prev : { kind, message });
+      },
       onScene: (scene, { initial }) => {
         if (!alive) return;
         if (readingRef.current) captureReadingView(scene.elements, api.getAppState());
@@ -96,7 +123,7 @@ export function Whiteboard({ sessionId, boardId = 'default', boardName = '协作
           // Native editors may mutate element objects; never hand out the CAS baseline.
           elements: structuredClone(scene.elements),
           appState: { selectedElementIds: readingRef.current ? {} : Object.fromEntries(scene.selectedIds.map(id => [id, true])) },
-          captureUpdate: initial ? CaptureUpdateAction.NEVER : CaptureUpdateAction.IMMEDIATELY,
+          captureUpdate: CaptureUpdateAction.NEVER,
         });
         if (initial) {
           api.history.clear();
@@ -113,10 +140,11 @@ export function Whiteboard({ sessionId, boardId = 'default', boardName = '协作
     if (signal?.aborted) closed();
     return () => {
       alive = false; clearInterval(interval); clearTimeout(timerRef.current);
+      clearTimeout(finishTimer.current); finishTimer.current = null; gestureRef.current = null;
       signal?.removeEventListener('abort', closed); sync.dispose(); requests.abort();
       if (syncRef.current === sync) syncRef.current = null;
     };
-  }, [api, sessionId, boardId, rpc, signal, retry]);
+  }, [api, sessionId, boardId, rpc, signal, retry, warn]);
   useLayoutEffect(() => {
     const parent = expanded ? document.body : mountRef.current;
     surface.className = `dsh-wb-surface${expanded ? ' dsh-wb-surface--expanded' : ''}`;
@@ -199,7 +227,8 @@ export function Whiteboard({ sessionId, boardId = 'default', boardName = '协作
     const selectedLines = elements.filter(element => editableLine(element) && appState.selectedElementIds?.[element.id]);
     const styles = new Set(selectedLines.map(element => element.elbowed ? 'polyline' : element.roundness ? 'curved' : element.points.length > 2 ? 'polyline' : 'straight'));
     const style = styles.size === 1 ? [...styles][0] : null;
-    setLineSelection(previous => previous.count === selectedLines.length && previous.style === style ? previous : { count: selectedLines.length, style });
+    const any = Object.values(appState.selectedElementIds ?? {}).some(Boolean);
+    setLineSelection(previous => previous.count === selectedLines.length && previous.style === style && previous.any === any ? previous : { count: selectedLines.length, style, any });
     if (!sync?.base || sync.disposed) return;
     if (readingRef.current) {
       // Reading callbacks never observe native edits or deselection into the CAS
@@ -228,11 +257,11 @@ export function Whiteboard({ sessionId, boardId = 'default', boardName = '协作
     if (rejected || unsupportedTool) {
       rejectingRef.current = sync;
       const message = '当前白板不支持网页嵌入、SVG/GIF 图片，未添加这些内容；原有图形已保留。图片请用 PNG/JPEG/WebP。';
-      setStatus(previous => previous.kind === 'warning' && previous.message === message ? previous : { kind: 'warning', message });
+      warn(message);
       queueMicrotask(() => {
         try {
           if (syncRef.current !== sync || sync.disposed) return;
-          clearTimeout(timerRef.current); busyRef.current = false;
+          clearTimeout(timerRef.current); busyRef.current = false; gestureRef.current = null;
           // Use the public setter: updateScene shallow-replaces activeTool and
           // would otherwise drop native locked/lastActiveTool/customType fields.
           api?.setActiveTool({ type: 'selection' });
@@ -282,12 +311,12 @@ export function Whiteboard({ sessionId, boardId = 'default', boardName = '协作
     sync.observe(scene);
     clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => { if (!busyRef.current) void sync.tick(); }, 550);
-  }, [api, captureReadingView]);
+  }, [api, captureReadingView, warn]);
   function toggleReading() {
     const sync = syncRef.current, state = api?.getAppState();
     if (!ready || !visibleRef.current || signal?.aborted || blocked || !sync?.base || sync.disposed) return;
     if (busyRef.current || !idleForReading(state)) {
-      setStatus({ kind: 'warning', message: '请先结束当前绘图、文字输入或弹窗，再切换阅读模式。' });
+      warn('请先结束当前绘图、文字输入或弹窗，再切换阅读模式。');
       return;
     }
     // Preserve any already accepted unsaved edits before changing native view mode.
@@ -361,7 +390,12 @@ export function Whiteboard({ sessionId, boardId = 'default', boardName = '协作
     };
     return registerLeaveGuard(boardId, leave);
   }, [api, boardId, onChange, registerLeaveGuard, signal]);
-  function changeLineStyle(lineStyle) {
+  function startInteraction() {
+    busyRef.current = true;
+    const before = syncRef.current?.local?.elements;
+    gestureRef.current = before && routing && !readingRef.current ? () => changeLineStyle('auto', before) : null;
+  }
+  function changeLineStyle(lineStyle, before) {
     const sync = syncRef.current;
     if (!api || !sync?.base || sync.disposed || !visibleRef.current || signal?.aborted || busyRef.current || blocked || readingRef.current) return;
     const state = api.getAppState();
@@ -369,11 +403,26 @@ export function Whiteboard({ sessionId, boardId = 'default', boardName = '协作
     const elements = api.getSceneElementsIncludingDeleted();
     const changed = new Map();
     try {
-      for (const element of elements) {
-        if (editableLine(element) && state.selectedElementIds?.[element.id]) changed.set(element.id, newElementWith(element, styleLinearElement(element, lineStyle)));
+      if (lineStyle === 'auto') {
+        if (!idleForReading(state) || state.viewModeEnabled || rejectingRef.current === sync) {
+          if (!before) api.setToast?.({ message: labels.busy });
+          return;
+        }
+        const selected = Object.values(state.selectedElementIds ?? {}).some(Boolean);
+        const routed = before ? routeGesture(before, elements) : routeLines(elements, new Set(elements.filter(e => editableLine(e) && !e.frameId &&
+          (selected ? state.selectedElementIds?.[e.id] : e.points.length === 2 || isAutomatic(e))).map(e => e.id)));
+        for (const e of elements) if (routed.has(e.id)) changed.set(e.id, newElementWith(e, automatic(routed.get(e.id), true)));
+        if (!before) {
+          setMenu(null);
+          api.setToast?.({ message: changed.size ? labels.done.replace('{count}', changed.size) : labels.unchanged });
+        }
+      } else {
+        for (const element of elements) {
+          if (editableLine(element) && state.selectedElementIds?.[element.id]) changed.set(element.id, newElementWith(element, automatic(styleLinearElement(element, lineStyle), false)));
+        }
       }
     } catch (error) {
-      setStatus({ kind: 'warning', message: `暂未转换连线：${error.message}` });
+      warn(`暂未转换连线：${error.message}`);
       return;
     }
     if (!changed.size) return;
@@ -400,19 +449,34 @@ export function Whiteboard({ sessionId, boardId = 'default', boardName = '协作
       if (format === 'excalidraw') {
         const local = syncRef.current?.local;
         download(new Blob([serializeAsJSON(local?.elements ?? elements, appState, local?.files ?? files, 'local')], { type: 'application/json' }), `${name}.excalidraw`);
-      } else if (format === 'png') {
-        const blob = await exportToBlob({ elements, appState: { ...appState, exportBackground: true }, files, mimeType: 'image/png' });
-        if (blob) download(blob, `${name}.png`);
+        return;
+      }
+      // Native frame titles alter export bounds; don't paint at a guessed offset.
+      const paths = bridges && !elements.some(e => e.type === 'frame') ? bridgePaths(elements, appState.viewBackgroundColor) : [];
+      const exportPadding = 10;
+      const [minX, minY] = paths.length ? getCommonBounds(elements) : [0, 0];
+      const opts = { elements, appState: { ...appState, exportBackground: true }, files, exportPadding };
+      if (format === 'png') {
+        let blob;
+        if (paths.length) {
+          const canvas = await exportToCanvas(opts);
+          paintBridges(canvas.getContext('2d'), paths, exportPadding - minX, exportPadding - minY, appState.exportWithDarkMode);
+          blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+        } else blob = await exportToBlob({ ...opts, mimeType: 'image/png' });
+        if (!blob) throw new Error('无法生成 PNG');
+        download(blob, `${name}.png`);
       } else {
-        const svg = await exportToSvg({ elements, appState: { ...appState, exportBackground: true }, files });
+        const svg = await exportToSvg(opts);
+        if (paths.length) appendBridges(svg, paths, exportPadding - minX, exportPadding - minY);
         download(new Blob([svg.outerHTML], { type: 'image/svg+xml' }), `${name}.svg`);
       }
-    } catch (error) { setStatus({ kind: 'warning', message: `导出失败：${error.message}` }); }
+    } catch (error) { warn(`导出失败：${error.message}`); }
   }
   async function reloadRemote() {
-    if (!window.confirm('将放弃本地未保存的修改并加载服务器版本。建议先点“源文件”下载备份。继续？')) return;
-    try { await syncRef.current.discardLocalAndReload(); }
-    catch (error) { setStatus({ kind: 'offline', message: error.message }); }
+    const sync = syncRef.current;
+    if (!sync || sync.reloading || !window.confirm(labels.discard)) return;
+    try { await sync.discardLocalAndReload(); }
+    catch (error) { if (!sync.disposed) warn(`未替换当前草稿：${error.message}`); }
   }
   return <><div className="dsh-wb-mount" ref={mountRef} />{createPortal(<HeaderMenuContext.Provider value={menus}><section className="dsh-whiteboard" aria-label="AI 协作白板" data-window-drag-exclude={expanded ? '' : undefined} onKeyDownCapture={onKeyDownCapture} onKeyDown={event => event.stopPropagation()}>
     <header className="dsh-wb-header">
@@ -420,7 +484,7 @@ export function Whiteboard({ sessionId, boardId = 'default', boardName = '协作
       <span className={`dsh-wb-status dsh-wb-status--${status.kind}`} role="status" title={status.message || LABELS[status.kind]}>{LABELS[status.kind] ?? status.kind}</span>
       {reading && <button className="dsh-wb-reading-active" aria-label="退出阅读模式" aria-pressed="true" onClick={toggleReading} disabled={blocked || !visible || signal?.aborted} title="仅本地高亮；点击返回编辑">阅读中</button>}
       <button ref={expandRef} className="dsh-wb-expand" onClick={() => { setMenu(null); setFullscreen(f => !f); }} aria-label={expanded ? '返回侧栏' : '大屏编辑'} aria-expanded={expanded} title={expanded ? '返回侧栏（Esc）' : '在页面大屏中编辑，不丢失当前视图和撤销历史'}>{expanded ? '↙ 返回' : '⤢ 大屏'}</button>
-      <HeaderMenu id="tools" label="更多白板操作" summary="···" title="缩放、保存和导出；选中连线时可一键调整线型" visible={visible} signal={signal} className="dsh-wb-more">
+      <HeaderMenu id="tools" label="更多白板操作" summary="···" title="自动绕线、跨线桥、阅读、缩放和导出" visible={visible} signal={signal} className="dsh-wb-more">
         <div className="dsh-wb-menu-group" role="group" aria-label="阅读设置">
           <button aria-label="阅读模式" aria-pressed={reading} disabled={!ready || blocked || !visible || signal?.aborted} onClick={toggleReading}>{reading ? '返回编辑' : '阅读模式'}</button>
           <span>只读浏览；点击节点高亮直接关联，不改变共享图形。</span>
@@ -432,11 +496,18 @@ export function Whiteboard({ sessionId, boardId = 'default', boardName = '协作
             <button disabled={!ready || zoom >= MAX_ZOOM} onClick={() => changeZoom(api.getAppState().zoom.value * 1.25)} aria-label="放大画布" title="放大画布">＋</button>
           </div><button disabled={!ready} onClick={() => api?.scrollToContent(undefined, { fitToContent: true })}>适应</button>
         </div>
+        <div className="dsh-wb-menu-group" role="group" aria-label={labels.group}>
+          {!reading && <button aria-label={labels.auto} aria-pressed={routing} onClick={() => setRouting(value => !value)}>{labels.auto} · {routing ? labels.on : labels.off}</button>}
+          <button aria-label={labels.bridges} aria-pressed={bridges} onClick={() => setBridges(value => !value)}>{labels.bridges} · {bridges ? labels.on : labels.off}</button>
+          {!reading && <button aria-label={labels.arrange} disabled={!ready || blocked || !visible || signal?.aborted || (lineSelection.any && !lineSelection.count)} onClick={() => changeLineStyle('auto')}>{lineSelection.any ? labels.selected : labels.all}</button>}
+          <span>{!reading && (routing ? labels.enabled : labels.disabled)}{labels.visual}</span>
+          {!reading && <span>{lineSelection.count ? labels.recalculate : lineSelection.any ? labels.choose : labels.preserve}</span>}
+        </div>
         {!reading && lineSelection.count > 0 && <div className="dsh-wb-menu-group" role="group" aria-label="选中连线走线" title={`修改 ${lineSelection.count} 条未锁定的连线`}>
           <span>选中连线</span>{LINE_STYLES.map(lineStyle => <button key={lineStyle} disabled={!ready || !visible || signal?.aborted || blocked} aria-label={`连线：${LINE_LABELS[lineStyle]}`} aria-pressed={lineSelection.style === lineStyle} onClick={() => changeLineStyle(lineStyle)}>{LINE_LABELS[lineStyle]}</button>)}
         </div>}
         <div className="dsh-wb-menu-group" role="group" aria-label="保存和导出">
-          <button disabled={!ready || blocked} onClick={() => syncRef.current?.tick()}>保存</button>
+          <button disabled={!ready || blocked || status.kind === 'conflict'} onClick={() => syncRef.current?.tick({ retry: true })}>保存</button>
           <button disabled={!ready} onClick={() => exportFile('png')}>PNG</button>
           <button disabled={!ready} onClick={() => exportFile('svg')}>SVG</button>
           <button disabled={!ready} onClick={() => exportFile('excalidraw')}>源文件</button>
@@ -445,21 +516,23 @@ export function Whiteboard({ sessionId, boardId = 'default', boardName = '协作
     </header>
     {navigationNotice && <div className="dsh-wb-navigation-alerts">{navigationNotice}</div>}
     {status.message && <div className="dsh-wb-notice" role="alert">{status.message}
-      {status.kind === 'conflict' && <button onClick={reloadRemote}>加载服务器版本</button>}
+      {status.kind === 'rejected' && <button onClick={() => syncRef.current?.tick({ retry: true })}>{labels.retry}</button>}
+      {['conflict', 'rejected'].includes(status.kind) && <><button onClick={() => exportFile('excalidraw')}>{labels.backup}</button><button onClick={reloadRemote}>{labels.reload}</button></>}
       {!ready && status.kind === 'offline' && <button onClick={() => setRetry(n => n + 1)}>重新加载</button>}
     </div>}
     <div className="dsh-wb-stage"><div className="dsh-wb-canvas" onPointerDownCapture={onReadingPointerDown} onDropCapture={blockReadingInput} onDragOverCapture={blockReadingInput} onPasteCapture={blockReadingInput} onCutCapture={blockReadingInput} inert={blocked} aria-busy={blocked || undefined} style={{ visibility: ready ? 'visible' : 'hidden' }}>
       <Excalidraw excalidrawAPI={onApi} onChange={onChange} langCode="zh-CN" name={boardName}
         viewModeEnabled={reading} handleKeyboardGlobally={false} autoFocus={false} aiEnabled={false} validateEmbeddable={false}
         onLinkOpen={(_element, event) => event.preventDefault()}
-        onPointerDown={() => { busyRef.current = true; }}
+        onPointerDown={startInteraction}
         onPointerUp={finishInteraction}
         UIOptions={{ canvasActions: { loadScene: false, export: false, saveAsImage: false, saveToActiveFile: false } }}>
         <MainMenu>{!reading && <MainMenu.DefaultItems.ClearCanvas />}<MainMenu.DefaultItems.ToggleTheme /></MainMenu>
       </Excalidraw>
+      {ready && api && bridges && visible && !signal?.aborted && <BridgeOverlay api={api} />}
       {reading && visible && !signal?.aborted && !blocked && <ReadingOverlay elements={readingScene} focusId={readingFocus} viewport={readingView} />}
     </div><div className="dsh-wb-menu-layer" ref={setMenuRoot} /></div>
     {!ready && <div className="dsh-wb-loading">{status.kind === 'offline' ? '画板暂未加载，请重试。' : '正在准备画板…'}</div>}
-    <footer className="dsh-wb-hint">{reading ? (readingFocus ? '阅读模式 · 橙色为当前节点，蓝色为直接关联。点空白或 Esc 清除；拖动可平移。' : '阅读模式 · 点击节点查看流入/流出关联；不改原图。点“阅读中”返回编辑。') : expanded ? '大屏编辑 · Esc 返回侧栏 · 缩放不改变共享图形。' : '侧栏太窄？点右上角“大屏编辑”。在聊天中告诉 AI 想画什么。'}</footer>
+    <footer className="dsh-wb-hint">{reading ? (readingFocus ? '阅读模式 · 橙色为当前节点，蓝色为直接关联。点空白或 Esc 清除；拖动可平移。' : '阅读模式 · 点击节点查看流入/流出关联；不改原图。点“阅读中”返回编辑。') : expanded ? '大屏编辑 · Esc 返回侧栏 · 在「···」中整理连线。' : '侧栏太窄？点「大屏」。连线重叠？点「···」整理连线。'}</footer>
   </section></HeaderMenuContext.Provider>, surface)}</>;
 }

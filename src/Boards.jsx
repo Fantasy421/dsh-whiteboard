@@ -18,12 +18,12 @@ function validateCatalog(value, sessionId) {
 }
 
 // A new owner must never render the previous session/occurrence's validated scene.
-export function Boards({ sessionId, rpc, visible = true, signal }) {
+export function Boards({ sessionId, rpc, visible = true, signal, locale }) {
   const owner = useMemo(() => ++ownerSequence, [sessionId, rpc, signal]);
-  return <BoardsOwner key={owner} sessionId={sessionId} rpc={rpc} visible={visible} signal={signal} />;
+  return <BoardsOwner key={owner} sessionId={sessionId} rpc={rpc} visible={visible} signal={signal} locale={locale} />;
 }
 
-function BoardsOwner({ sessionId, rpc, visible, signal }) {
+function BoardsOwner({ sessionId, rpc, visible, signal, locale }) {
   const [requests] = useState(() => new AbortController());
   const [catalog, setCatalog] = useState(null);
   const [selected, setSelected] = useState(null);
@@ -269,5 +269,5 @@ function BoardsOwner({ sessionId, rpc, visible, signal }) {
     </form>}
     </HeaderMenu>
   </div>;
-  return <Whiteboard key={JSON.stringify([sessionId, selected.id])} sessionId={sessionId} boardId={selected.id} boardName={selected.name} rpc={rpc} visible={visible} blocked={pending} signal={requests.signal} navigation={navigation} navigationNotice={alerts} registerLeaveGuard={registerLeaveGuard} />;
+  return <Whiteboard key={JSON.stringify([sessionId, selected.id])} sessionId={sessionId} boardId={selected.id} boardName={selected.name} rpc={rpc} visible={visible} blocked={pending} signal={requests.signal} navigation={navigation} navigationNotice={alerts} registerLeaveGuard={registerLeaveGuard} locale={locale} />;
 }

@@ -1,3 +1,4 @@
+export const MAX_SCENE_BYTES = 8 * 1024 * 1024;
 const TYPES = new Set(['rectangle', 'diamond', 'ellipse', 'text', 'arrow', 'line', 'freedraw', 'image', 'frame']);
 const MIME = new Set(['image/png', 'image/jpeg', 'image/webp']);
 /** UI guard only. The host remains the authoritative scene/security validator. */

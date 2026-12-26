@@ -4,22 +4,22 @@
 
 ## 兼容性与安装来源
 
-白板 **0.3.1** 面向 DSH `^0.3.0-rc.3`，使用宿主的 React 19。白板 0.3.0 的 DSH 依赖为 `^0.2.1-rc.3`，不适用于新版。请更新安装包，不要添加版本豁免。测试范围见[验证状态](verification.md)。
+白板 **0.4.0** 面向 DSH `^0.3.0-rc.3`，使用宿主的 React 19。白板 0.3.0 的 DSH 依赖为 `^0.2.1-rc.3`，不适用于新版。请更新安装包，不要添加版本豁免。测试范围见[验证状态](verification.md)。
 
 > **不要在添加插件时只填写 `dsh-whiteboard`。** npm 上有另一位作者的同名 **0.0.1** 占位包，没有声明 `dsh.bundle`，会触发「这个包没有声明组合包，无法作为插件安装」。本仓库尚未发布到 npm；包名相同不代表来源相同。
 
 ## 安装预构建包
 
-打开 DSH「插件 → 添加插件」，填入本机 `dsh-whiteboard-0.3.1.tgz` 的**绝对路径**。可以用[开发与打包](development.md)里的命令从源码生成，也可以从 [Releases](https://github.com/Fantasy421/dsh-whiteboard/releases) 下载对应附件。确认该版本已发布后，插件管理器也接受以下完整下载地址：
+打开 DSH「插件 → 添加插件」，填入本机 `dsh-whiteboard-0.4.0.tgz` 的**绝对路径**。可以用[开发与打包](development.md)里的命令从源码生成，也可以从 [Releases](https://github.com/Fantasy421/dsh-whiteboard/releases) 下载对应附件。确认该版本已发布后，插件管理器也接受以下完整下载地址：
 
 ```text
-https://github.com/Fantasy421/dsh-whiteboard/releases/download/v0.3.1/dsh-whiteboard-0.3.1.tgz
+https://github.com/Fantasy421/dsh-whiteboard/releases/download/v0.4.0/dsh-whiteboard-0.4.0.tgz
 ```
 
 如使用与桌面版匹配的 DSH CLI，先完全退出桌面版，再执行（替换为本地实际路径）：
 
 ```bash
-dsh plugin --profile desktop add /absolute/path/to/dsh-whiteboard-0.3.1.tgz
+dsh plugin --profile desktop add /absolute/path/to/dsh-whiteboard-0.4.0.tgz
 ```
 
 不要选择 GitHub 自动生成的 Source code ZIP / tar.gz：源码仓库不提交 `lib/`，直接安装源码不等于安装预构建产物。预构建包包含[包配置](../package.json)中的 `dsh.bundle.patch`、对应补丁、编译后的 host/client 和字体。
@@ -28,7 +28,7 @@ dsh plugin --profile desktop add /absolute/path/to/dsh-whiteboard-0.3.1.tgz
 
 ## 升级已有安装
 
-先确认旧白板已保存，必要时导出 `.excalidraw` 备份。通过插件管理器安装新版并确认版本为 0.3.1，回到原会话打开白板。本次不改变存储路径、数据格式、白板 ID 或版本号规则；新会话有独立的白板。
+先确认旧白板已保存。如遇到反复保存失败，先在「··· → 源文件」导出 `.excalidraw` 备份。通过插件管理器安装新版并确认版本为 0.4.0，回到原会话打开白板。无需迁移存储路径或白板 ID；老图可按需在「···」中整理连线。
 
 此版本并未增加网页嵌入支持。当前存储和安全策略仍不接受 iframe/网页，详见[数据与安全](data-and-safety.md)。
 

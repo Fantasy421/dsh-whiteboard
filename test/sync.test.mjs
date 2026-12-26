@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BoardSync, mergeScenes, sceneOf } from '../src/sync.mjs';
+import { recoveryFor } from '../src/recovery.mjs';
 const element = (id, x = 0) => ({ id, type: 'rectangle', x, isDeleted: false });
 const scene = (...elements) => ({ elements, files: {}, selectedIds: [] });
 const board = (revision, value) => ({ sessionId: 's1', revision, ...value });
@@ -127,4 +128,145 @@ test('failed network save retains local scene and retries on next tick', async (
   await sync.start(); sync.observe(scene(element('a', 42))); await sync.tick();
   assert.equal(sync.dirty, true); assert.equal(sync.paused, false);
   fail = false; await sync.tick(); assert.equal(sync.dirty, false); assert.equal(current.elements[0].x, 42);
+});
+
+test('poll and save responses arriving mid-gesture wait for the final native change', async () => {
+  for (const saving of [false, true]) {
+    let busy = false, current = board(0, scene(element('a')));
+    const displayed = [];
+    const sync = new BoardSync({ read: async () => current, busy: () => busy,
+      write: async (revision, value) => current = board(revision + 1, scene(...value.elements, element('b'))),
+      onScene: value => displayed.push(value) });
+    await sync.start();
+    if (saving) sync.observe(scene(element('a', 1)));
+    else current = board(1, scene(element('a'), element('b')));
+    const pending = sync.tick();
+    busy = true;
+    sync.observe(scene(element('a', 2)));
+    await pending;
+    await sync.tick();
+    assert.equal(displayed.length, 1);
+    sync.observe(scene(element('a', 3)));
+    busy = false;
+    await sync.tick();
+    assert.deepEqual(displayed.at(-1).elements, [element('a', 3), element('b')]);
+    assert.equal(sync.paused, false);
+  }
+});
+
+test('two windows keep independent selections without bouncing revisions back and forth', async () => {
+  let current = board(0, scene(element('a')));
+  const config = { read: async () => current, write: async (rev, value) => current = board(rev + 1, value), onScene() {} };
+  const left = new BoardSync(config), right = new BoardSync(config);
+  await left.start(); await right.start();
+  left.observe({ ...left.local, selectedIds: ['a'] });
+  for (let i = 0; i < 6; i++) { await left.tick(); await right.tick(); }
+  assert.equal(current.revision, 1);
+  assert.deepEqual(current.selectedIds, ['a']);
+  assert.deepEqual(right.local.selectedIds, []);
+  assert.equal(right.dirty, false);
+});
+
+test('reopening after a lost acknowledgement does not publish an unchanged selection over a newer one', async () => {
+  const base = board(0, scene(element('a'))), local = scene(element('a', 12));
+  const current = board(2, { ...local, selectedIds: ['a'] });
+  const writes = [];
+  const sync = new BoardSync({ read: async () => current, write: async (_, value) => { writes.push(value); return current; },
+    recovery: { load: () => ({ base, local, uncertainWrite: { revision: 0, scene: local } }) }, onScene() {} });
+  await sync.start(); await sync.tick();
+  assert.deepEqual(writes, []);
+  assert.deepEqual(sync.local.selectedIds, []);
+  assert.equal(sync.dirty, false);
+});
+
+test('disjoint remote edits after a raw native save do not conflict with normalized defaults', async () => {
+  let current = board(0, scene());
+  const sync = new BoardSync({ read: async () => current,
+    write: async (rev, value) => {
+      if (rev !== current.revision) throw Object.assign(new Error('CAS'), { board: current });
+      return current = board(rev + 1, value);
+    }, onScene() {}, normalize: v => ({ ...v, elements: v.elements.map(e => ({ ...e, boundElements: e.boundElements ?? [] })) }) });
+  await sync.start();
+  const raw = { ...element('a'), boundElements: null };
+  sync.observe(scene(raw)); await sync.tick();
+  current = board(2, scene(raw, element('b')));
+  sync.observe(scene({ ...raw, x: 20 })); await sync.tick();
+  assert.equal(sync.paused, false);
+  assert.deepEqual(sync.local.elements.map(e => e.x), [20, 0]);
+});
+
+test('reopening a conflicted draft twice never turns the remote edit into its baseline', async () => {
+  let saved = { base: board(0, scene(element('a'))), local: scene(element('a', 20)) }, writes = 0;
+  const recovery = { load: () => saved, save: v => { saved = structuredClone(v); }, clear: () => { saved = null; } };
+  for (let i = 0; i < 3; i++) {
+    const sync = new BoardSync({ read: async () => board(1, scene(element('a', 30))),
+      write: async () => { writes++; }, recovery, onScene() {} });
+    await sync.start(); await sync.tick();
+    assert.equal(writes, 0);
+    assert.equal(sync.paused, true);
+    assert.equal(sync.local.elements[0].x, 20);
+    sync.dispose();
+  }
+});
+
+test('discard confirmation does not cover later input or a drag that has not yet committed', async () => {
+  for (const drag of [false, true]) {
+    let busy = false, renders = 0;
+    const sync = new BoardSync({ read: async () => board(0, scene(element('a'))), busy: () => busy,
+      onScene: () => { renders++; } });
+    await sync.start(); sync.observe(scene(element('a', 1)));
+    const request = sync.discardLocalAndReload();
+    if (drag) busy = true;
+    else sync.observe(scene(element('a', 2)));
+    await assert.rejects(request, /保留/);
+    assert.equal(sync.local.elements[0].x, drag ? 1 : 2);
+    assert.equal(renders, 1);
+  }
+});
+
+test('a clean window cannot delete the draft saved more recently by another window', async () => {
+  const map = new Map();
+  const storage = { getItem: k => map.get(k) ?? null, setItem: (k, v) => map.set(k, v), removeItem: k => map.delete(k) };
+  const open = () => new BoardSync({ read: async () => board(0, scene(element('a'))),
+    recovery: recoveryFor('s1', 'default', storage), onScene() {} });
+  const mine = open(), other = open();
+  await mine.start(); await other.start();
+  mine.observe(scene(element('a', 20)));
+  other.dispose();
+  assert.equal(mine.recovery.load()?.local.elements[0].x, 20);
+});
+
+test('a matching save echo advances recovery during drag even if the editor closes before pointer-up', async () => {
+  let current = board(0, scene(element('a'), element('b'))), busy = false;
+  const recovery = { load() { return this.saved; }, save(v) { this.saved = structuredClone(v); }, clear() { this.saved = null; } };
+  const config = { read: async () => current, write: async (rev, value) => current = board(rev + 1, value),
+    onScene() {}, busy: () => busy, recovery };
+  const sync = new BoardSync(config);
+  await sync.start(); sync.observe(scene(element('a', 10), element('b')));
+  const saving = sync.tick();
+  busy = true; sync.observe(scene(element('a', 20), element('b')));
+  await saving; sync.dispose();
+  current = board(2, scene(element('a', 10), element('b', 30)));
+  busy = false;
+  const reopened = new BoardSync(config);
+  await reopened.start();
+  assert.equal(reopened.paused, false);
+  assert.deepEqual(reopened.local.elements.map(e => e.x), [20, 30]);
+});
+
+test('an uncertain-save confirmation cannot submit a drag which started during its read', async () => {
+  let current = board(0, scene(element('a'))), busy = false;
+  const writes = [];
+  const sync = new BoardSync({ read: async () => current, busy: () => busy, onScene() {},
+    write: async (rev, value) => {
+      writes.push(value.elements[0].x);
+      current = board(rev + 1, value);
+      if (writes.length === 1) throw new Error('lost acknowledgement');
+      return current;
+    } });
+  await sync.start(); sync.observe(scene(element('a', 10))); await sync.tick();
+  const confirming = sync.tick();
+  busy = true; sync.observe(scene(element('a', 25))); await confirming;
+  busy = false; sync.observe(scene(element('a', 40))); await sync.tick();
+  assert.deepEqual(writes, [10, 40]);
 });

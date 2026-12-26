@@ -1,7 +1,9 @@
 import { randomInt } from 'node:crypto';
 import { LINE_STYLES, linearPathMidpoint, linearWorldPoints, styleLinearElement } from './linear.mjs';
+import { automatic, routeGesture } from './auto-route.mjs';
+import { MAX_SCENE_BYTES } from './scene.mjs';
 
-export const MAX_SCENE_BYTES = 8 * 1024 * 1024;
+export { MAX_SCENE_BYTES };
 export const MAX_ELEMENTS = 2000;
 const TYPES = new Set(['rectangle', 'diamond', 'ellipse', 'text', 'arrow', 'line', 'freedraw', 'image', 'frame']);
 const OP_TYPES = new Set(['rectangle', 'diamond', 'ellipse', 'text', 'arrow', 'line']);
@@ -398,6 +400,7 @@ export function applyOperations(board, operations) {
   const elements = scene.elements;
   const byId = new Map(elements.map((element) => [element.id, element]));
   const changedIds = new Set();
+  const forceBend = new Set();
   function labelFor(container, operation) {
     if (!CONTAINERS.has(container.type)) {
       if (operation.text !== undefined) invalid('Only nodes and arrows may have bound text');
@@ -473,6 +476,10 @@ export function applyOperations(board, operations) {
       if (operation.height === undefined) element.height = metrics.height;
     } else labelFor(element, operation);
     if (element.type === 'arrow' || element.type === 'line') {
+      if (operation.lineStyle || operation.points) {
+        forceBend.delete(element.id);
+        Object.assign(element, automatic(element, false));
+      }
       if (operation.points !== undefined) element.points = operation.points;
       else if (operation.width !== undefined || operation.height !== undefined) {
         const last = element.points.at(-1);
@@ -485,6 +492,7 @@ export function applyOperations(board, operations) {
         setBinding(element, 'end', operation.endId, byId);
       }
       if (operation.lineStyle !== undefined) {
+        if (operation.op === 'add' && operation.lineStyle === 'polyline' && element.points.length === 2) forceBend.add(element.id);
         // Generate from attached endpoints, not the placeholder [0,0]→[200,0].
         // Later node operations retain these manual controls, as native edits do.
         if (element.type === 'arrow') updateArrow(element, byId);
@@ -493,7 +501,7 @@ export function applyOperations(board, operations) {
           if (error instanceof RangeError) invalid(error.message);
           throw error;
         }
-      }
+      } else if (operation.op === 'add' && element.points.length === 2) Object.assign(element, automatic(element, true));
     }
     if (operation.op === 'update') bump(element);
   }
@@ -501,6 +509,16 @@ export function applyOperations(board, operations) {
     if (!element.isDeleted && element.type === 'arrow' && (changedIds.has(element.id) || changedIds.has(element.startBinding?.elementId) || changedIds.has(element.endBinding?.elementId))) {
       updateArrow(element, byId);
       changedIds.add(element.id);
+    }
+  }
+  // Route after all endpoints are bound and before positioning their labels.
+  // Explicit controls/styles are manual; a generated polyline keeps its bend.
+  if (ops.length) {
+    for (const [id, routed] of routeGesture(board.elements, elements, forceBend)) {
+      const edge = byId.get(id);
+      Object.assign(edge, automatic(routed, !forceBend.has(id)));
+      bump(edge);
+      changedIds.add(id);
     }
   }
   for (const element of elements) {

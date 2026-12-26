@@ -144,7 +144,12 @@ export class BoardStore {
       for (const prior of current.elements) {
         const next = incoming.get(prior.id);
         if (next) {
-          if (next.type !== prior.type || (prior.seed !== undefined && next.seed !== prior.seed)) throw failure('validation', `Element identity is immutable: ${prior.id}`);
+          // Changing sloppiness rerolls the seed. An undo followed by a brush
+          // change can arrive in a single save, but costs two native versions.
+          const changedSeed = prior.seed !== undefined && next.seed !== prior.seed;
+          const newerStroke = Number.isSafeInteger(next.seed) && next.version > (prior.version ?? 0) &&
+            (!prior.isDeleted || (!next.isDeleted && next.version > (prior.version ?? 0) + 1));
+          if (next.type !== prior.type || (changedSeed && !newerStroke)) throw failure('validation', `Element identity is immutable: ${prior.id}`);
           // Native undo restores the same identity, not a new AI element with a reused ID.
           if (prior.isDeleted && !next.isDeleted && (!Number.isSafeInteger(next.version) || next.version <= (prior.version ?? 0))) throw failure('validation', `Restoring a deleted element requires a newer native version: ${prior.id}`);
         } else {

@@ -226,6 +226,21 @@ test('native omission preserves tombstones; AI cannot reuse them; native undo re
   assert.equal((await store.get('s')).revision, 3);
 });
 
+test('a native undo followed by a brush change can arrive in one debounced save', async t => {
+  const { store } = await setup(t);
+  const initial = await store.patch('s', 0, [add('a')]);
+  const deleted = await store.save('s', 1, scene());
+  const edited = { ...initial.elements[0], seed: initial.elements[0].seed + 1, roughness: 0, version: deleted.elements[0].version + 1 };
+  await assert.rejects(store.save('s', 2, scene([edited])), { code: 'validation' });
+  const restored = await store.save('s', 2, scene([{ ...edited, version: edited.version + 1 }]));
+  assert.equal(restored.elements[0].seed, edited.seed);
+  assert.equal(restored.elements[0].isDeleted, false);
+  const removed = await store.save('s', 3, scene());
+  // Native undo restores roughness but does not rewind the random stroke seed.
+  const brushUndo = { ...edited, seed: edited.seed + 1, version: removed.elements[0].version + 3 };
+  assert.equal((await store.save('s', 4, scene([brushUndo]))).elements[0].seed, brushUndo.seed);
+});
+
 test('human-native frame arrow bindings survive save and disk roundtrip', async (t) => {
   const { store, directory } = await setup(t);
   const native = scene([

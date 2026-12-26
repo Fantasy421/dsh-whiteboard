@@ -33,7 +33,7 @@ export function createRpcHandler(store) {
       return reply({ ok: true, value });
     } catch (error) {
       return reply({ ok: false, error: {
-        code: error.code === 'conflict' ? 'whiteboard/conflict' : error.code === 'catalog-conflict' ? 'whiteboard/catalog-conflict' : error.code === 'not-found' ? 'whiteboard/not-found' : 'whiteboard/request-failed',
+        code: ['conflict', 'catalog-conflict', 'not-found', 'validation'].includes(error.code) ? `whiteboard/${error.code}` : 'whiteboard/request-failed',
         message: error.message,
         details: error.board ? { board: error.board } : error.catalog ? { catalog: error.catalog } : {},
       } });
